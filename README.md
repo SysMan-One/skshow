@@ -151,8 +151,10 @@ leaves the directories alone -- they are shared with whatever else lives under
 the same prefix.  Running it twice is harmless.
 
 When a package lives somewhere CMake does not search by default, add
-`-DCMAKE_PREFIX_PATH=<prefix>`.  StarLet **1.6 or later** is required: the
-message catalogue is reached through `$PUTMSG_FAO` with the parameter count
+`-DCMAKE_PREFIX_PATH=<prefix>`.  StarLet **1.9.1 or later** is required: the
+records of `/proc/net` and the names under `/proc/<pid>` are parsed by its
+`$SCAN_FAO` (new in 1.9.0; the skip prefix `!-`, the word end `!.` and
+`$SCAN_PROG` of 1.9.1), the message catalogue is reached through `$PUTMSG_FAO` with the parameter count
 derived by the macro, the log is pointed at the standard error by
 `__util$setlogfd()`, the `?` of a `/PMASK` pattern is a wildcard of
 `__util$pattern_match()` from the 1.6.0 delivery, and CLI_ROUTINES X.00-16 makes

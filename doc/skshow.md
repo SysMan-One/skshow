@@ -358,7 +358,9 @@ $ skshow /cont /count=10 /interval=6
 ```
 
 Makes the utility tell what it is doing: which files are read,
-what NETLINK answers, where the help library was found.  The
+what NETLINK answers, where the help library was found, and
+which line of /proc/net was skipped because it is not in the form
+the kernel writes, with the column where it went wrong.  The
 diagnostics go to the standard error, or to the log file when
 /LOGFILE is given, never into the table.  SIGUSR1 toggles the
 tracing of a running /CONTINUOUS.

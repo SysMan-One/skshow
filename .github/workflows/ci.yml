@@ -31,6 +31,10 @@
 #               12-NOV-2026     RRL     STARLET_REF fde1672 = StarLet 1.7.3
 #                                       (was 7e910f8, 1.7.2), with release.yml.
 #
+#               28-NOV-2026     RRL     STARLET_REF 25ff54a = StarLet 1.9.1 (was fde1672, 1.7.3),
+#                                       with release.yml: skshow.c X.04-01 needs its
+#                                       $SCAN_FAO with !-, !. and $SCAN_PROG.
+#
 #--
 
 name: CI
@@ -46,7 +50,7 @@ permissions:
 
 #	The pinned commits of StarLet and HELP - moved by hand, after a check
 env:
-  STARLET_REF: fde1672f770155df542b8b909fa3b9470f642044     # StarLet 1.7.3
+  STARLET_REF: 25ff54afb32e38e3f32c7683781072cc10b25e11     # StarLet 1.9.1
   VHELP_REF: 9f89cd6277a4d785978aa8e9202d4782e7dce5e5     # HELP X.01-38ECO01
 
 jobs:

@@ -66,6 +66,10 @@
 #					is /CONTINUOUS (two cycles of it are run), and the elder
 #					"skshow show" is checked to be refused.
 #
+#		28-NOV-2026	RRL	X-08 : StarLet 1.9.1 or later is asked for: skshow.c X.04-01
+#					parses the /proc by its SCAN_FAO (scanfao.c, 1.9.0), with the
+#					skip prefix, the word end and the program storage of 1.9.1.
+#
 #	USAGE:
 #		Build and install the StarLet package first, and the HELP package if
 #		the on-line help is wanted out of a library:
@@ -240,13 +244,16 @@ endif()
 #	is pointed at the standard error by __util$setlogfd() (V.01-17), the '?'
 #	of a /PMASK pattern is a wildcard of __util$pattern_match() (V.01-29, the
 #	1.6.0 delivery), and CLI_ROUTINES X.00-16 makes the Unix spelling of a
-#	qualifier the GNU long form, which the help and the manual say.
+#	qualifier the GNU long form, which the help and the manual say.  From
+#	skshow.c X.04-01 the delivery 1.9.1 or later: the records of /proc/net and
+#	the names under /proc/<pid> are parsed by SCAN_FAO, new in 1.9.0, with the
+#	skip prefix, the word end and the SCAN_PROG of 1.9.1 (1.9.0 does not build).
 #
-find_package (StarLet 1.6 QUIET)
+find_package (StarLet 1.9.1 QUIET)
 
 if ( NOT StarLet_FOUND )
 	message (FATAL_ERROR
-		"The StarLet package (UTILITY\$ROUTINES) 1.6 or later was not found.\n"
+		"The StarLet package (UTILITY\$ROUTINES) 1.9.1 or later was not found.\n"
 		"Build and install it, then configure this utility again:\n"
 		"    cmake -S <utility_routines> -B sl -DCMAKE_BUILD_TYPE=Release\n"
 		"    cmake --build sl && cmake --install sl --prefix <prefix>\n"

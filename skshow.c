@@ -13,8 +13,8 @@
 **  above and refuses a __REV__ that does not follow from the __IDENT__, so the
 **  two cannot drift apart and the package version cannot drift from either.
 */
-#define	__IDENT__	"X.04-00"
-#define	__REV__		"4.0.0"
+#define	__IDENT__	"X.04-01"
+#define	__REV__		"4.1.0"
 
 /*
 **++
@@ -193,6 +193,32 @@
 **				  built-in summary is a qualifier now, and the AMBIGVERB message
 **				  became AMBIGQUAL;
 **				- the identification is brought to the X.aa-bb form.
+**
+**	28-NOV-2026	RRL	X.04-01 : The /proc is read by the $SCAN_FAO of StarLet 1.9.1, not by the C RTL.
+**				- a record of /proc/net/{tcp,tcp6,udp,udp6} is parsed by a control
+**				  string compiled once, s_scan_init(), rather than by sscanf(): every
+**				  hexadecimal field must have exactly the digits the kernel prints, a
+**				  decimal one must fit its type, the blanks must be where the kernel
+**				  puts them. sscanf() took a "0x", a sign, a short field, a uid of
+**				  4294967296 (wrapped) and a junk word after the inode in silence;
+**				  such a record is skipped now, and /TRACE says where it went wrong.
+**				  The octet order of the addresses is unchanged: a word is read as it
+**				  was printed and copied as it lies in memory;
+**				- the timer field (tm->when) is a long of the kernel and is read in
+**				  full, not by its first eight digits;
+**				- the name of a /proc/<pid> directory is scanned as a whole number
+**				  (was: an atoi() behind an isdigit() of the first character), and the
+**				  target of a /proc/<pid>/fd/<n> link as a whole "socket:[<inode>]" of
+**				  the length readlink() gives (was: strtoul(), which took an empty
+**				  inode as 0 and an overlong one as ULONG_MAX);
+**				- an inode is an uint64_t throughout, on a 32-bit target as well;
+**				- StarLet 1.9.1: the fields that are checked and not kept are skipped
+**				  by "!-" (no NULL placeholders, 9 parameters instead of 14), the
+**				  inode ends at "!." (a blank, or the end of the line or the input),
+**				  the compiled programs live in arrays of their own size
+**				  ($SCAN_PROG_STATIC: 1,600 bytes for the four, was 7,712);
+**				- s_inodemap_add() and s_inodemap_build() log by $LOG_FAO (they
+**				  had the bare $LOG with C formats).
 **
 **--
 */
@@ -447,7 +473,7 @@ typedef	struct prev_ent_t
 typedef	struct inode_ent_t
 {
 	struct inode_ent_t	*link;					/* A next entry in the hash chain	*/
-	unsigned long		inode;					/* A socket's inode number		*/
+	uint64_t		inode;					/* A socket's inode number		*/
 	int			pid;					/* An owner's PID			*/
 	ASC			procname;				/* An owner's /proc/<pid>/comm, ASCIC	*/
 } SKSHOW$INODE_ENT;
@@ -464,7 +490,7 @@ typedef	struct socket_info_t
 
 	uint64_t	rxbytes, txbytes,				/* Byte and packet counters		*/
 			rxpkts, txpkts;
-	unsigned long	inode;						/* A socket's inode number		*/
+	uint64_t	inode;						/* A socket's inode number		*/
 	unsigned	rxq, txq,					/* Receive/Transmit queue length	*/
 			uid;						/* An owner's UID			*/
 	int		family, proto, state,				/* AF_*, IPPROTO_*, SKSHOW$K_TCP_*	*/
@@ -526,6 +552,38 @@ static	unsigned		s_nlseq = 0;				/* A NETLINK sequence number	*/
 static	int			s_ttyfd = STDOUT_FILENO,		/* A real stdout, see main()	*/
 				s_istty = 0,				/* !0 - escape sequences are ok	*/
 				s_eacces = 0;				/* A count of unreadable /proc/N/fd */
+
+/*
+ * The texts read out of the /proc are parsed by the $SCAN_FAO of StarLet 1.9.1: every field is
+ * counted, range checked and must be where the kernel puts it, see s_parse_proc_line(). The
+ * control strings are compiled once, by s_scan_init(), and only run afterwards.
+ *
+ * A record of /proc/net/{tcp,udp}, the format of the kernel being "%4d: %08X:%04X %08X:%04X %02X
+ * %08X:%08X %02X:%08lX %08X %5u %8d %lu ..." (%5d for the udp); the tcp6 and udp6 addresses are
+ * "%08X%08X%08X%08X", four 32-bit words. The timer (tm->when) is a long: free width, 64 bits.
+ * The fields under "!-" (the slot, the timer, the retransmits, the timeout) are checked and not
+ * kept. The inode must end at "!.": a blank, or the end of the line or of the input; what follows
+ * it - the reference count, the socket address, ... - is not looked at.
+ */
+#define	SKSHOW$K_SCAN_INET4	"!0_!-UL: !8XL:!4XW !8XL:!4XW !2XB !8XL:!8XL !-2XB:!-XQ !-8XL!_!UL!_!-SL !UQ!.!+"
+#define	SKSHOW$K_SCAN_INET6	"!0_!-UL: !8XL[4]:!4XW !8XL[4]:!4XW !2XB !8XL:!8XL !-2XB:!-XQ !-8XL!_!UL!_!-SL !UQ!.!+"
+#define	SKSHOW$K_SCAN_PID	"!UL{1,2147483647}"			/* A /proc/<pid> directory name		*/
+#define	SKSHOW$K_SCAN_SOCKET	"socket:[!UQ]"				/* A /proc/<pid>/fd/<n> link target	*/
+
+/*
+ * The compiled forms of the above, each in an array of the elements its control string needs
+ * (__util$scan_fao_nops): a control string that is made longer and outgrows its array is refused
+ * by s_scan_init() with FAO$K_PRGOVF, never overruns it.
+ */
+#define	SKSHOW$K_NOPS_INET	30					/* INET4 and INET6, 30 each		*/
+#define	SKSHOW$K_NOPS_PID	1
+#define	SKSHOW$K_NOPS_SOCKET	3
+
+$SCAN_PROG_STATIC(s_scan_inet4, SKSHOW$K_NOPS_INET);
+$SCAN_PROG_STATIC(s_scan_inet6, SKSHOW$K_NOPS_INET);
+$SCAN_PROG_STATIC(s_scan_pid, SKSHOW$K_NOPS_PID);
+$SCAN_PROG_STATIC(s_scan_socket, SKSHOW$K_NOPS_SOCKET);
+static	int			s_scan_sts = 0;				/* 0 - not compiled yet, else the status */
 
 
 /*
@@ -709,7 +767,7 @@ static const SKSHOW$HELP_ENT	s_help [] = {
  *	STS$K_SUCCESS
  */
 inline	static	int	s_hash_inode	(
-			unsigned long	a_inode,
+			uint64_t	a_inode,
 			unsigned	*a_idx
 				)
 {
@@ -970,7 +1028,7 @@ SKSHOW$INODE_ENT	*l_ent, *l_next;
  *	STS$K_ERROR	- out of memory
  */
 static	int	s_inodemap_add	(
-			unsigned long	a_inode,
+			uint64_t	a_inode,
 			int		a_pid,
 		const	char		*a_comm
 				)
@@ -979,7 +1037,7 @@ SKSHOW$INODE_ENT	*l_ent;
 unsigned		l_idx;
 
 	if ( !(l_ent = calloc(1, sizeof(SKSHOW$INODE_ENT))) )
-		return	$LOG(STS$K_ERROR, "calloc(%zu) failed, errno: %d", sizeof(SKSHOW$INODE_ENT), errno);
+		return	$LOG_FAO(STS$K_ERROR, "calloc(!UL) failed, errno: !SL", (unsigned) sizeof(SKSHOW$INODE_ENT), errno);
 
 	l_ent->inode = a_inode;
 	l_ent->pid = a_pid;
@@ -1008,7 +1066,7 @@ unsigned		l_idx;
  *	STS$K_WARN	- nothing has been found, the placeholders are returned
  */
 static	int	s_inodemap_find	(
-			unsigned long	a_inode,
+			uint64_t	a_inode,
 			int		*a_pid,
 			ASC		**a_procname
 				)
@@ -1034,6 +1092,53 @@ unsigned		l_idx;
 	*a_procname = &s_defname;
 
 	return	STS$K_WARN;
+}
+
+
+/*
+ *   DESCRIPTION: Compile the control strings of the scanner, once: the first call does the work,
+ *		every later one returns its status. A control string that does not compile is
+ *		a fault of this module, not of the input, and nothing is parsed then.
+ *
+ *   INPUTS:
+ *	NONE
+ *
+ *   IMPLICIT OUTPUTS:
+ *	s_scan_inet4, s_scan_inet6, s_scan_pid, s_scan_socket, s_scan_sts
+ *
+ *   RETURNS:
+ *	STS$K_SUCCESS
+ *	FAO$K_BADDIR	- a control string is bad, the column is logged
+ *	FAO$K_PRGOVF	- a control string outgrew its SKSHOW$K_NOPS_*, the column is logged
+ */
+static	int	s_scan_init	(void)
+{
+static	const	struct	{
+	const char	*ctl;
+	SCAN$PROGHDR	*prog;
+	} l_tbl [] = {
+	{ SKSHOW$K_SCAN_INET4,	&s_scan_inet4 },
+	{ SKSHOW$K_SCAN_INET6,	&s_scan_inet6 },
+	{ SKSHOW$K_SCAN_PID,	&s_scan_pid },
+	{ SKSHOW$K_SCAN_SOCKET,	&s_scan_socket }
+	};
+size_t	l_pos = 0;
+
+	if ( s_scan_sts )
+		return	s_scan_sts;
+
+	s_scan_sts = STS$K_SUCCESS;
+
+	for (unsigned i = 0; i < sizeof(l_tbl) / sizeof(l_tbl[0]); i++)
+		if ( !(1 & (s_scan_sts = __util$scan_fao_compile(l_tbl[i].ctl, l_tbl[i].prog, &l_pos))) )
+			{
+			$LOG_FAO(STS$K_ERROR, "__util$scan_fao_compile(\"!AZ\") failed at column !UL, status: !XL",
+				l_tbl[i].ctl, (unsigned) l_pos + 1, s_scan_sts);
+
+			return	s_scan_sts;
+			}
+
+	return	s_scan_sts;
 }
 
 
@@ -1105,7 +1210,7 @@ static	int	s_inodemap_build	(
 			int	*a_retcount
 				)
 {
-char		l_fdpath[64], l_lnkpath[384], l_target[128], *l_endp;
+char		l_fdpath[64], l_lnkpath[384], l_target[128];
 /*
  * The process name goes to __util$str2asc(), which reads up to ASC$K_SZ octets of it;
  * a buffer of that size satisfies the routine's contract outright. A /proc/<pid>/comm
@@ -1114,26 +1219,32 @@ char		l_fdpath[64], l_lnkpath[384], l_target[128], *l_endp;
 char		l_comm[ASC$K_SZ + 1];
 DIR		*l_procdir, *l_fddir;
 struct dirent	*l_pident, *l_fdent;
-unsigned long	l_inode;
+uint64_t	l_inode;
+uint32_t	l_pid;
 ssize_t		l_len;
-int		l_pid, l_count = 0;
+int		l_count = 0;
 
 	s_inodemap_purge();
 
 	if ( a_retcount )
 		*a_retcount = 0;
 
+	if ( !(1 & s_scan_init()) )
+		return	STS$K_ERROR;
+
 	if ( !(l_procdir = opendir("/proc")) )
-		return	$LOG(STS$K_ERROR, "opendir(/proc) failed, errno: %d", errno);
+		return	$LOG_FAO(STS$K_ERROR, "opendir(/proc) failed, errno: !SL", errno);
 
 	while ( (l_pident = readdir(l_procdir)) )
 		{
-		if ( !isdigit((unsigned char) l_pident->d_name[0]) )
+		/*
+		 * A process is a directory named by a number, all of it: "self", "net", ... are
+		 * refused at their first byte, and so would be a "12x" or a 4294967296.
+		 */
+		if ( !(1 & $SCAN_FAO_RUN(&s_scan_pid, l_pident->d_name, strlen(l_pident->d_name), NULL, $U32(&l_pid))) )
 			continue;
 
-		l_pid = atoi(l_pident->d_name);
-
-		snprintf(l_fdpath, sizeof(l_fdpath), "/proc/%d/fd", l_pid);
+		snprintf(l_fdpath, sizeof(l_fdpath), "/proc/%" PRIu32 "/fd", l_pid);
 
 		if ( !(l_fddir = opendir(l_fdpath)) )
 			{
@@ -1146,7 +1257,7 @@ int		l_pid, l_count = 0;
 		/*
 		 * A process name is read once per process, not once per descriptor.
 		 */
-		s_read_comm(l_pid, l_comm, sizeof(l_comm));
+		s_read_comm((int) l_pid, l_comm, sizeof(l_comm));
 
 		while ( (l_fdent = readdir(l_fddir)) )
 			{
@@ -1155,20 +1266,18 @@ int		l_pid, l_count = 0;
 
 			snprintf(l_lnkpath, sizeof(l_lnkpath), "%s/%s", l_fdpath, l_fdent->d_name);
 
-			if ( 0 >= (l_len = readlink(l_lnkpath, l_target, sizeof(l_target) - 1)) )
+			/*
+			 * The target is scanned by its length, it needs no terminating zero. Only the
+			 * whole "socket:[<inode>]" is taken: a file, a pipe:[...], an anon_inode:..., a
+			 * target cut short by the buffer, an empty or an overlong inode are refused.
+			 */
+			if ( 0 >= (l_len = readlink(l_lnkpath, l_target, sizeof(l_target))) )
 				continue;
 
-			l_target[l_len] = '\0';
-
-			if ( strncmp(l_target, "socket:[", 8) )
+			if ( !(1 & $SCAN_FAO_RUN(&s_scan_socket, l_target, (size_t) l_len, NULL, $U64(&l_inode))) )
 				continue;
 
-			l_inode = strtoul(l_target + 8, &l_endp, 10);
-
-			if ( !l_endp || (*l_endp != ']') )
-				continue;
-
-			if ( 1 & s_inodemap_add(l_inode, l_pid, l_comm) )
+			if ( 1 & s_inodemap_add(l_inode, (int) l_pid, l_comm) )
 				l_count++;
 			}
 
@@ -1881,19 +1990,24 @@ static	int	s_skinfo2key	(
 
 
 /*
- *   DESCRIPTION: Parse a single record of the /proc/net/{tcp,tcp6,udp,udp6}.
+ *   DESCRIPTION: Parse a single record of the /proc/net/{tcp,tcp6,udp,udp6} by the compiled
+ *		SKSHOW$K_SCAN_INET4 or SKSHOW$K_SCAN_INET6. Every field must be in its place
+ *		and of its form: the hexadecimal ones of exactly the width the kernel prints,
+ *		the decimal ones within their type; a record that is not refuses as a whole.
  *
  *		An important note on the octet order: the kernel prints an IPv4 address and
  *		every 32-bit word of an IPv6 address by "%08X" applied to a __be32 value, that
  *		is - through a host order interpretation of the network order octets. Reading
- *		it back by "%8x" and storing the result into the very same __be32 field restores
- *		the original octets on both the LE and the BE targets. Any htonl() applied here
- *		would corrupt the address (which is exactly what the previous revision did to
- *		every IPv6 record). A port, in contrast, is printed in the host order and does
- *		require the htons().
+ *		it back by "!8XL" into an uint32_t and copying that word as it lies in memory
+ *		restores the original octets on both the LE and the BE targets. Any htonl()
+ *		applied here would corrupt the address (which is exactly what the X.00 revision
+ *		did to every IPv6 record). A port, in contrast, is printed in the host order and
+ *		does require the htons().
  *
  *   INPUTS:
- *	a_line:		A single ASCIZ record, the leading header line must be skipped by a caller
+ *	a_line:		A single record, the leading header line must be skipped by a caller;
+ *			no terminating zero is needed, a trailing line feed is not looked at
+ *	a_linelen:	The length of the record, octets
  *	a_family:	AF_INET | AF_INET6
  *	a_proto:	IPPROTO_TCP | IPPROTO_UDP
  *
@@ -1902,62 +2016,71 @@ static	int	s_skinfo2key	(
  *
  *   RETURNS:
  *	STS$K_SUCCESS
- *	STS$K_WARN	- a malformed record, has to be skipped by a caller
+ *	STS$K_WARN	- a malformed record, has to be skipped by a caller; under /TRACE the
+ *			  column and the status of the scanner are logged
+ *	STS$K_ERROR	- the control strings did not compile, see s_scan_init()
  */
 static	int	s_parse_proc_line	(
 		const	char			*a_line,
+			size_t			a_linelen,
 			int			a_family,
 			int			a_proto,
 			SKSHOW$SOCKET_INFO	*a_skinfo
 				)
 {
-unsigned	l_lia[4] = {0}, l_ria[4] = {0},
-		l_lpn = 0, l_rpn = 0, l_state = 0,
-		l_rxq = 0, l_txq = 0, l_uid = 0;
-unsigned long	l_inode = 0;
-int		l_rc;
+uint32_t	l_lia[4] = {0}, l_ria[4] = {0},
+		l_txq = 0, l_rxq = 0, l_uid = 0;
+uint16_t	l_lpn = 0, l_rpn = 0;
+uint8_t		l_state = 0;
+uint64_t	l_inode = 0;
+size_t		l_pos = 0;
+int		l_sts;
 
 	memset(a_skinfo, 0, sizeof(SKSHOW$SOCKET_INFO));
 
+	if ( !(1 & s_scan_init()) )
+		return	STS$K_ERROR;
+
+	/*
+	 * The two programs take the same list: the local address and port, the remote ones, the
+	 * state, the queues, the uid and the inode. The slot number, the timer (active, when), the
+	 * retransmits and the timeout are skipped by "!-": checked, no parameter.
+	 */
+	l_sts = $SCAN_FAO_RUN((a_family == AF_INET) ? &s_scan_inet4 : &s_scan_inet6, a_line, a_linelen, &l_pos,
+			$U32(l_lia), $U16(&l_lpn),
+			$U32(l_ria), $U16(&l_rpn),
+			$U8(&l_state),
+			$U32(&l_txq), $U32(&l_rxq),
+			$U32(&l_uid),
+			$U64(&l_inode));
+
+	if ( !(1 & l_sts) )
+		{
+		if ( g_trace )
+			$LOG_FAO(STS$K_WARN, "A record is refused at column !UL, status: !XL - \"!AD\"",
+				(unsigned) l_pos + 1, l_sts,
+				(unsigned) ((a_linelen && (a_line[a_linelen - 1] == '\n')) ? a_linelen - 1 : a_linelen), a_line);
+
+		return	STS$K_WARN;
+		}
+
 	if ( a_family == AF_INET )
 		{
-		l_rc = sscanf(a_line, "%*s %8x:%4x %8x:%4x %2x %8x:%8x %*2x:%*8x %*8x %10u %*d %lu",
-			&l_lia[0], &l_lpn,
-			&l_ria[0], &l_rpn,
-			&l_state,
-			&l_txq, &l_rxq,
-			&l_uid,
-			&l_inode);
-
-		if ( l_rc != 9 )
-			return	STS$K_WARN;
-
 		a_skinfo->lcl.sk4.sin_family = AF_INET;
-		a_skinfo->lcl.sk4.sin_port = htons((uint16_t) l_lpn);
+		a_skinfo->lcl.sk4.sin_port = htons(l_lpn);
 		memcpy(&a_skinfo->lcl.sk4.sin_addr, &l_lia[0], 4);
 
 		a_skinfo->rem.sk4.sin_family = AF_INET;
-		a_skinfo->rem.sk4.sin_port = htons((uint16_t) l_rpn);
+		a_skinfo->rem.sk4.sin_port = htons(l_rpn);
 		memcpy(&a_skinfo->rem.sk4.sin_addr, &l_ria[0], 4);
 		}
 	else	{
-		l_rc = sscanf(a_line, "%*s %8x%8x%8x%8x:%4x %8x%8x%8x%8x:%4x %2x %8x:%8x %*2x:%*8x %*8x %10u %*d %lu",
-			&l_lia[0], &l_lia[1], &l_lia[2], &l_lia[3], &l_lpn,
-			&l_ria[0], &l_ria[1], &l_ria[2], &l_ria[3], &l_rpn,
-			&l_state,
-			&l_txq, &l_rxq,
-			&l_uid,
-			&l_inode);
-
-		if ( l_rc != 15 )
-			return	STS$K_WARN;
-
 		a_skinfo->lcl.sk6.sin6_family = AF_INET6;
-		a_skinfo->lcl.sk6.sin6_port = htons((uint16_t) l_lpn);
+		a_skinfo->lcl.sk6.sin6_port = htons(l_lpn);
 		memcpy(&a_skinfo->lcl.sk6.sin6_addr, l_lia, 16);
 
 		a_skinfo->rem.sk6.sin6_family = AF_INET6;
-		a_skinfo->rem.sk6.sin6_port = htons((uint16_t) l_rpn);
+		a_skinfo->rem.sk6.sin6_port = htons(l_rpn);
 		memcpy(&a_skinfo->rem.sk6.sin6_addr, l_ria, 16);
 		}
 
@@ -2254,7 +2377,7 @@ int			l_pid = 0, l_moved = 0;
 
 	while ( fgets(l_line, sizeof(l_line), l_fp) && !g_exit_flag )
 		{
-		if ( !(1 & s_parse_proc_line(l_line, a_family, a_proto, &l_skinfo)) )
+		if ( !(1 & s_parse_proc_line(l_line, strlen(l_line), a_family, a_proto, &l_skinfo)) )
 			continue;
 
 		s_inodemap_find(l_skinfo.inode, &l_pid, &l_procname);
@@ -2369,6 +2492,10 @@ int	l_count = 0;
 		*a_retcount = 0;
 
 	s_cycle++;
+
+	/* The parsers of the /proc have nothing to work with if their control strings did not compile */
+	if ( !(1 & s_scan_init()) )
+		return	STS$K_ERROR;
 
 	s_inodemap_build(NULL);
 	s_diagmap_build(NULL);
