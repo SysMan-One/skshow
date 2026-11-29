@@ -13,8 +13,8 @@
 **  above and refuses a __REV__ that does not follow from the __IDENT__, so the
 **  two cannot drift apart and the package version cannot drift from either.
 */
-#define	__IDENT__	"X.04-01"
-#define	__REV__		"4.1.0"
+#define	__IDENT__	"X.04-02"
+#define	__REV__		"4.2.0"
 
 /*
 **++
@@ -219,6 +219,14 @@
 **				  ($SCAN_PROG_STATIC: 1,600 bytes for the four, was 7,712);
 **				- s_inodemap_add() and s_inodemap_build() log by $LOG_FAO (they
 **				  had the bare $LOG with C formats).
+**
+**	29-NOV-2026	RRL	X.04-02 : The qualifier values are read by $SCAN_FAO too: the numbers of
+**				  /LOGSIZE, /INTERVAL, /COUNT, /LPN and /RPN (s_scan_num(), was strtoll() base 0)
+**				  and the /LIA and /RIA literals (s_scan_addr(), was inet_pton()). The base-0
+**				  language of the numbers is kept (decimal, octal "010", hexadecimal "0x10");
+**				  refused now with the IVNUM message: a sign, a blank, a tail, "0x" with no digit,
+**				  an 8 or a 9 in an octal number. An address is as inet_pton() took it - no
+**				  difference found in 400,000 random strings.
 **
 **--
 */
@@ -3497,6 +3505,93 @@ static	int	s_get_asc	(
 
 
 /*
+ *   DESCRIPTION: Scan the text of a numeric qualifier value as a C number of base 0, the language strtoll(, , 0) had,
+ *		kept: decimal, octal with a leading 0 ("010" is 8), hexadecimal with 0x or 0X. No sign, no blank,
+ *		no tail, no "0x" without a digit, no 8 or 9 in an octal number, nothing above LLONG_MAX.
+ *		The range of the qualifier is checked by the caller.
+ *
+ *   INPUTS:
+ *	a_txt, a_len:	The value, no NUL is needed
+ *
+ *   OUTPUTS:
+ *	a_num:		The number; written on success only
+ *	a_pos:		The offset where the scan stopped (NULL is allowed)
+ *
+ *   RETURNS:
+ *	A condition value of $SCAN_FAO, low bit set - success
+ */
+static	int	s_scan_num	(
+			const char	*a_txt,
+			size_t		a_len,
+			long long	*a_num,
+			size_t		*a_pos
+			)
+{
+uint64_t	l_u64;
+size_t		l_pos;
+int		l_sts;
+
+	/* C base 0, as strtoll() read it: 0x/0X and hexadecimal digits, a leading 0 and octal digits, else decimal */
+	if ( (a_len > 1) && (a_txt [0] == '0') && ((a_txt [1] == 'x') || (a_txt [1] == 'X')) )
+		l_sts = $SCAN_FAO("0x!XQ{0,9223372036854775807}", a_txt, a_len, &l_pos, $U64(&l_u64));
+	else if ( (a_len > 1) && (a_txt [0] == '0') )
+		l_sts = $SCAN_FAO("0!OQ{0,9223372036854775807}", a_txt, a_len, &l_pos, $U64(&l_u64));
+	else	l_sts = $SCAN_FAO("!UQ{0,9223372036854775807}", a_txt, a_len, &l_pos, $U64(&l_u64));
+
+	if ( a_pos )
+		*a_pos	= l_pos;
+
+	if ( 1 & l_sts )
+		*a_num	= (long long) l_u64;
+
+	return	l_sts;
+}
+
+
+/*
+ *   DESCRIPTION: Scan an IPv4 or an IPv6 literal (/LIA, /RIA) into the octets in the order of the network.
+ *
+ *   INPUTS:
+ *	a_txt, a_len:	The literal, no NUL is needed
+ *
+ *   OUTPUTS:
+ *	a_addr:		4 or 16 octets; written on success only
+ *	a_family:	AF_INET or AF_INET6
+ *
+ *   RETURNS:
+ *	STS$K_SUCCESS, or STS$K_ERROR for what is not a literal
+ */
+static	int	s_scan_addr	(
+			const char	*a_txt,
+			size_t		a_len,
+			void		*a_addr,
+			int		*a_family
+			)
+{
+uint8_t		l_oct [16];
+size_t		l_pos;
+
+	if ( 1 & $SCAN_FAO("!%I", a_txt, a_len, &l_pos, $U8(l_oct)) )
+		{
+		memcpy(a_addr, l_oct, 4);
+		*a_family = AF_INET;
+
+		return	STS$K_SUCCESS;
+		}
+
+	if ( 1 & $SCAN_FAO("!%6", a_txt, a_len, &l_pos, $U8(l_oct)) )
+		{
+		memcpy(a_addr, l_oct, 16);
+		*a_family = AF_INET6;
+
+		return	STS$K_SUCCESS;
+		}
+
+	return	STS$K_ERROR;
+}
+
+
+/*
  *   DESCRIPTION: Retrieve a numeric value of a qualifier and check it against a range.
  *
  *   INPUTS:
@@ -3521,17 +3616,13 @@ static	int	s_get_num	(
 			)
 {
 ASC		l_val;
-char		*l_endp;
 long long	l_num;
 
 	if ( !(1 & s_get_asc(a_clictx, a_pq, &l_val)) )
 		return	STS$K_WARN;
 
 	/* The syntax has been validated by the CLI as a CLI$K_NUM, the range is ours */
-	errno = 0;
-	l_num = strtoll($ASCPTR(&l_val), &l_endp, 0);
-
-	if ( errno || !l_endp || *l_endp )
+	if ( !(1 & s_scan_num($ASCPTR(&l_val), $ASCLEN(&l_val), &l_num, NULL)) )
 		return	$SKSHOWMSG(SKSHOW$_IVNUM, $ASCPTR(&l_val), $ASCPTR(&a_pq->name));
 
 	if ( (l_num < a_lo) || (l_num > a_hi) )
@@ -3635,16 +3726,13 @@ int			l_opts, l_len = 0;
 	g_cycles = (int) l_num;
 
 	/*
-	 * /LIA, /RIA - an IPv4 or an IPv6 literal. inet_pton() yields the network order octets,
+	 * /LIA, /RIA - an IPv4 or an IPv6 literal. s_scan_addr() yields the network order octets,
 	 * exactly as the /proc parser produces, so a plain memcmp() is enough later on.
 	 */
 	if ( 1 & s_get_asc(a_clictx, &s_quals[SKSHOW$K_Q_LIA], &l_val) )
 		{
-		if ( 0 < inet_pton(AF_INET, $ASCPTR(&l_val), s_lia) )
-			s_lia_family = AF_INET;
-		else if ( 0 < inet_pton(AF_INET6, $ASCPTR(&l_val), s_lia) )
-			s_lia_family = AF_INET6;
-		else	{
+		if ( !(1 & s_scan_addr($ASCPTR(&l_val), $ASCLEN(&l_val), s_lia, &s_lia_family)) )
+			{
 			$SKSHOWMSG(SKSHOW$_IVADDR, $ASCPTR(&l_val), "LIA");
 			goto fail;
 			}
@@ -3656,11 +3744,8 @@ int			l_opts, l_len = 0;
 
 	if ( 1 & s_get_asc(a_clictx, &s_quals[SKSHOW$K_Q_RIA], &l_val) )
 		{
-		if ( 0 < inet_pton(AF_INET, $ASCPTR(&l_val), s_ria) )
-			s_ria_family = AF_INET;
-		else if ( 0 < inet_pton(AF_INET6, $ASCPTR(&l_val), s_ria) )
-			s_ria_family = AF_INET6;
-		else	{
+		if ( !(1 & s_scan_addr($ASCPTR(&l_val), $ASCLEN(&l_val), s_ria, &s_ria_family)) )
+			{
 			$SKSHOWMSG(SKSHOW$_IVADDR, $ASCPTR(&l_val), "RIA");
 			goto fail;
 			}

@@ -70,6 +70,9 @@
 #					parses the /proc by its SCAN_FAO (scanfao.c, 1.9.0), with the
 #					skip prefix, the word end and the program storage of 1.9.1.
 #
+#		29-NOV-2026	RRL	X-09 : skshow.c X.04-02 reads the qualifier values by $SCAN_FAO as well;
+#					tests/test_scan.c, the differential test of that (ctest skshow_scan).
+#
 #	USAGE:
 #		Build and install the StarLet package first, and the HELP package if
 #		the on-line help is wanted out of a library:
@@ -363,6 +366,15 @@ endif()
 include (CTest)
 
 if ( BUILD_TESTING )
+	#
+	#	The differential test of s_scan_num() and s_scan_addr() of skshow.c (X.04-02) against the strtoll() and
+	#	inet_pton() they replaced: skshow.c is included whole, main() renamed.
+	#
+	add_executable (test_scan tests/test_scan.c)
+	target_compile_definitions (test_scan PRIVATE __ARCH__NAME__="${CMAKE_SYSTEM_PROCESSOR}" _GNU_SOURCE)
+	target_link_libraries (test_scan PRIVATE StarLet::starlet)
+	add_test (NAME skshow_scan COMMAND test_scan)
+
 	add_test (NAME skshow_help		COMMAND skshow help)
 	add_test (NAME skshow_help_cont		COMMAND skshow help /continuous)
 	add_test (NAME skshow_help_dashh	COMMAND skshow -h cont)
