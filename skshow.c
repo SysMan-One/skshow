@@ -13,8 +13,8 @@
 **  above and refuses a __REV__ that does not follow from the __IDENT__, so the
 **  two cannot drift apart and the package version cannot drift from either.
 */
-#define	__IDENT__	"X.04-02"
-#define	__REV__		"4.2.0"
+#define	__IDENT__	"X.04-03"
+#define	__REV__		"4.3.0"
 
 /*
 **++
@@ -228,6 +228,17 @@
 **				  an 8 or a 9 in an octal number. An address is as inet_pton() took it - no
 **				  difference found in 400,000 random strings.
 **
+**	03-DEC-2026	RRL	X.04-03 : The rest of the bare $LOG calls is converted to $LOG_FAO (TheWorks 48-93).
+**				- s_obuf_grow(), s_obuf_addf() (2), s_obuf_flush(), s_prevmap_touch(),
+**				  s_diagmap_add(), s_diag_msg2cache(), s_diag_dump() (5),
+**				  s_fmt_endpoint(), s_init_sig_handler() and the "Rev:" line of
+**				  s_act_display() log by $LOG_FAO with the STS$K_* severity they had
+**				  and the FAO directives (!SL, !UL, !UQ, !XL) in place of the C formats;
+**				  the "Rev:" line passes the build strings by !AZ;
+**				- "%#x" of the signal number became "0x!XL": upper case, zero-filled
+**				  to 8 digits (0x0000000F, was 0xf);
+**				- no other change of behaviour.
+**
 **--
 */
 
@@ -315,7 +326,7 @@ enum	{
  * catalogue registered by main() supplies the text, the library puts the envelope on out of the
  * facility name and the severity carried by the condition value - %SKSHOW-E-IVADDR, ...
  *
- * $LOG is the developer's channel and stays for the failures of the C RTL, where the errno has
+ * $LOG_FAO is the developer's channel and stays for the failures of the C RTL, where the errno has
  * to be seen; the two are not interchangeable.
  *
  * Neither the cast of a parameter nor the count of them is written by hand: FAO$_EACH() casts
@@ -854,7 +865,7 @@ size_t	l_newsz;
 		l_newsz += l_newsz;
 
 	if ( !(l_new = realloc(a_obuf->buf, l_newsz)) )
-		return	$LOG(STS$K_ERROR, "realloc(%zu) failed, errno: %d", l_newsz, errno);
+		return	$LOG_FAO(STS$K_ERROR, "realloc(!UQ) failed, errno: !SL", (uint64_t) l_newsz, errno);
 
 	a_obuf->buf = l_new;
 	a_obuf->bufsz = l_newsz;
@@ -930,7 +941,7 @@ int	l_len;
 		va_end(l_ap);
 
 		if ( 0 > l_len )
-			return	$LOG(STS$K_ERROR, "vsnprintf() failed, errno: %d", errno);
+			return	$LOG_FAO(STS$K_ERROR, "vsnprintf() failed, errno: !SL", errno);
 
 		if ( ((size_t) l_len) < l_avail )
 			{
@@ -942,7 +953,7 @@ int	l_len;
 			return	STS$K_ERROR;
 		}
 
-	return	$LOG(STS$K_ERROR, "Cannot fit a formatted record into the output buffer");
+	return	$LOG_FAO(STS$K_ERROR, "Cannot fit a formatted record into the output buffer");
 }
 
 
@@ -975,7 +986,7 @@ ssize_t	l_len;
 				continue;
 
 			a_obuf->buflen = 0;
-			return	$LOG(STS$K_ERROR, "write(%d) failed, errno: %d", s_ttyfd, errno);
+			return	$LOG_FAO(STS$K_ERROR, "write(!SL) failed, errno: !SL", s_ttyfd, errno);
 			}
 
 		l_off += (size_t) l_len;
@@ -1386,7 +1397,7 @@ unsigned	l_idx;
 		}
 	else	{
 		if ( !(l_ent = calloc(1, sizeof(SKSHOW$PREV_ENT))) )
-			return	$LOG(STS$K_ERROR, "calloc(%zu) failed, errno: %d", sizeof(SKSHOW$PREV_ENT), errno);
+			return	$LOG_FAO(STS$K_ERROR, "calloc(!UQ) failed, errno: !SL", (uint64_t) sizeof(SKSHOW$PREV_ENT), errno);
 
 		memcpy(&l_ent->key, a_key, sizeof(SKSHOW$SK_KEY));
 
@@ -1522,7 +1533,7 @@ SKSHOW$DIAG_ENT	*l_ent;
 unsigned	l_idx;
 
 	if ( !(l_ent = calloc(1, sizeof(SKSHOW$DIAG_ENT))) )
-		return	$LOG(STS$K_ERROR, "calloc(%zu) failed, errno: %d", sizeof(SKSHOW$DIAG_ENT), errno);
+		return	$LOG_FAO(STS$K_ERROR, "calloc(!UQ) failed, errno: !SL", (uint64_t) sizeof(SKSHOW$DIAG_ENT), errno);
 
 	memcpy(&l_ent->key, a_key, sizeof(SKSHOW$SK_KEY));
 
@@ -1608,7 +1619,7 @@ size_t			l_tilen;
 int			l_rtalen;
 
 	if ( a_nlh->nlmsg_len < NLMSG_LENGTH(sizeof(struct inet_diag_msg)) )
-		return	$LOG(STS$K_ERROR, "Truncated inet_diag_msg, nlmsg_len: %u", a_nlh->nlmsg_len);
+		return	$LOG_FAO(STS$K_ERROR, "Truncated inet_diag_msg, nlmsg_len: !UL", (unsigned) a_nlh->nlmsg_len);
 
 	l_diag = (struct inet_diag_msg *) NLMSG_DATA(a_nlh);
 
@@ -1701,12 +1712,12 @@ int			l_sd, l_len, l_done = 0, l_count = 0, l_status = STS$K_SUCCESS;
 		*a_retcount = 0;
 
 	if ( !(l_buf = malloc(SKSHOW$K_NLBUFSZ)) )
-		return	$LOG(STS$K_ERROR, "malloc(%d) failed, errno: %d", SKSHOW$K_NLBUFSZ, errno);
+		return	$LOG_FAO(STS$K_ERROR, "malloc(!SL) failed, errno: !SL", (int) SKSHOW$K_NLBUFSZ, errno);
 
 	if ( 0 > (l_sd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_SOCK_DIAG)) )
 		{
 		free(l_buf);
-		return	$LOG(STS$K_WARN, "socket(AF_NETLINK, NETLINK_SOCK_DIAG) failed, errno: %d", errno);
+		return	$LOG_FAO(STS$K_WARN, "socket(AF_NETLINK, NETLINK_SOCK_DIAG) failed, errno: !SL", errno);
 		}
 
 	/*
@@ -1746,7 +1757,7 @@ int			l_sd, l_len, l_done = 0, l_count = 0, l_status = STS$K_SUCCESS;
 
 	if ( 0 > sendmsg(l_sd, &l_msg, 0) )
 		{
-		l_status = $LOG(STS$K_WARN, "sendmsg(NETLINK, family: %d, proto: %d) failed, errno: %d",
+		l_status = $LOG_FAO(STS$K_WARN, "sendmsg(NETLINK, family: !SL, proto: !SL) failed, errno: !SL",
 				a_family, a_proto, errno);
 		l_done = 1;
 		}
@@ -1762,7 +1773,7 @@ int			l_sd, l_len, l_done = 0, l_count = 0, l_status = STS$K_SUCCESS;
 				continue;
 
 			if ( 0 > l_rcvlen )
-				l_status = $LOG(STS$K_WARN, "recv(NETLINK) failed, errno: %d", errno);
+				l_status = $LOG_FAO(STS$K_WARN, "recv(NETLINK) failed, errno: !SL", errno);
 
 			break;
 			}
@@ -1785,8 +1796,8 @@ int			l_sd, l_len, l_done = 0, l_count = 0, l_status = STS$K_SUCCESS;
 				l_nlerr = (struct nlmsgerr *) NLMSG_DATA(l_nlh);
 
 				if ( (l_nlh->nlmsg_len >= NLMSG_LENGTH(sizeof(*l_nlerr))) && l_nlerr->error )
-					l_status = $LOG(STS$K_WARN, "NETLINK dump (family: %d, proto: %d) is "
-							"rejected by kernel, error: %d - no counters will be shown",
+					l_status = $LOG_FAO(STS$K_WARN, "NETLINK dump (family: !SL, proto: !SL) is "
+							"rejected by kernel, error: !SL - no counters will be shown",
 							a_family, a_proto, -l_nlerr->error);
 				l_done = 1;
 				break;
@@ -1944,7 +1955,7 @@ char	l_ip[INET6_ADDRSTRLEN];
 	if ( !inet_ntop(a_family, a_addr, l_ip, sizeof(l_ip)) )
 		{
 		snprintf(a_buf, a_bufsz, "<?>:%u", ntohs(a_port));
-		return	$LOG(STS$K_ERROR, "inet_ntop(%d) failed, errno: %d", a_family, errno);
+		return	$LOG_FAO(STS$K_ERROR, "inet_ntop(!SL) failed, errno: !SL", a_family, errno);
 		}
 
 	if ( a_family == AF_INET6 )
@@ -2642,7 +2653,7 @@ int			l_status = STS$K_SUCCESS;
 	for (int i = 0; s_siglist[i]; i++)
 		{
 		if ( 0 > sigaction(s_siglist[i], &l_sa, NULL) )
-			l_status = $LOG(STS$K_ERROR, "sigaction(%d/%#x) failed, errno: %d",
+			l_status = $LOG_FAO(STS$K_ERROR, "sigaction(!SL/0x!XL) failed, errno: !SL",
 					s_siglist[i], s_siglist[i], errno);
 
 		$IFTRACE(g_trace, "A handler for the signal %d/%#x (%s) has been set",
@@ -3924,8 +3935,8 @@ int	l_cycle = 0, l_count = 0, l_rest;
 		{
 		__util$deflog($ASCPTR(&g_logfspec), NULL);
 
-		$LOG(STS$K_INFO, "Rev: " __IDENT__ "/" __ARCH__NAME__ ", (built at " __DATE__ " " __TIME__
-			" with CC " __VERSION__ ")");
+		$LOG_FAO(STS$K_INFO, "Rev: !AZ/!AZ, (built at !AZ !AZ with CC !AZ)",
+			__IDENT__, __ARCH__NAME__, __DATE__, __TIME__, __VERSION__);
 		}
 
 	if ( geteuid() )

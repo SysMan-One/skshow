@@ -73,6 +73,8 @@
 #		29-NOV-2026	RRL	X-09 : skshow.c X.04-02 reads the qualifier values by $SCAN_FAO as well;
 #					tests/test_scan.c, the differential test of that (ctest skshow_scan).
 #
+#		03-DEC-2026	RRL	X-10 : skshow.c X.04-03: the bare $LOG calls are converted to $LOG_FAO; no change of the build.
+#
 #	USAGE:
 #		Build and install the StarLet package first, and the HELP package if
 #		the on-line help is wanted out of a library:
